@@ -7,255 +7,267 @@ import vista.ventana;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.table.DefaultTableModel;
 import java.awt.event.*;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
+import java.util.ResourceBundle;
+import java.util.MissingResourceException; 
 import java.util.stream.Collectors;
 
-public class logica_ventana {
+public class logica_ventana implements ActionListener, DocumentListener {
 
-    private ventana view;
-    private personaDAO personaDao;
+    private final ventana view; // Corregido: añadido final
+    private final personaDAO personaDao; // Corregido: añadido final
     private List<persona> listaContactos;
+    private ResourceBundle bundle; 
 
-    public logica_ventana(ventana view) {
+    public logica_ventana(ventana view, ResourceBundle initialBundle) {
         this.view = view;
+        this.bundle = initialBundle; 
 
-        // Inicializamos sin persona fija, luego usaremos persona para agregar
-        personaDao = new personaDAO(null);
-
-        // Cargar contactos en background
+        personaDao = new personaDAO(); 
+        
         cargarContactos();
-
-        // Configurar eventos
         configurarEventos();
     }
 
+    private void configurarEventos() {
+        view.btn_add.addActionListener(this);
+        view.btn_modificar.addActionListener(this);
+        view.btn_eliminar.addActionListener(this);
+        view.cmb_idioma.addActionListener(this);
+        
+        view.txt_buscar.getDocument().addDocumentListener(this);
+        view.tableContactos.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                mostrarDetallesContacto();
+            }
+        });
+        
+        view.tabbedPane.addChangeListener(e -> {
+            if (view.tabbedPane.getSelectedIndex() == 0) {
+                limpiarCampos();
+            }
+        });
+    }
+    
+    @Override
+    public void actionPerformed(ActionEvent e) {
+        if (e.getSource() == view.btn_add) {
+            agregarContacto();
+        } else if (e.getSource() == view.btn_modificar) {
+            modificarContacto();
+        } else if (e.getSource() == view.btn_eliminar) {
+            eliminarContacto();
+        } else if (e.getSource() == view.cmb_idioma) {
+            String seleccion = (String) view.cmb_idioma.getSelectedItem();
+            String codigoIdioma = seleccion.substring(seleccion.lastIndexOf('(') + 1, seleccion.lastIndexOf(')'));
+            cambiarIdioma(codigoIdioma);
+        }
+    }
+    
+    private void cambiarIdioma(String idioma) {
+        Locale nuevaLocale = new Locale(idioma);
+        
+        try {
+            ResourceBundle nuevoBundle = ResourceBundle.getBundle("Messages", nuevaLocale);
+            
+            this.bundle = nuevoBundle; 
+            view.actualizarTextos(nuevoBundle);
+            
+            JOptionPane.showMessageDialog(view, 
+                bundle.getString("msg.idioma.cambiado"), 
+                bundle.getString("msg.exito.titulo"), 
+                JOptionPane.INFORMATION_MESSAGE);
+                
+            cargarContactos(); 
+                
+        } catch (MissingResourceException ex) {
+            JOptionPane.showMessageDialog(view, 
+                "Error al cargar recursos para el idioma seleccionado. Verifique que exista Messages_" + idioma + ".properties", 
+                bundle.getString("msg.error.titulo"), 
+                JOptionPane.ERROR_MESSAGE);
+            ex.printStackTrace();
+        }
+    }
+    
     private void cargarContactos() {
-        // Barra progreso visible
         view.progressBar.setIndeterminate(true);
-
         SwingWorker<Void, Void> worker = new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
-                listaContactos = personaDao.leerArchivo();
+                listaContactos = personaDao.leerArchivo(); 
                 return null;
             }
 
             @Override
             protected void done() {
                 view.progressBar.setIndeterminate(false);
-                llenarTabla(listaContactos);
+                llenarTabla(listaContactos); 
             }
         };
         worker.execute();
     }
-
-    // Llena la JTable con la lista de contactos
-    private void llenarTabla(List<persona> contactos) {
-        DefaultTableModel model = view.tableModel;
-        model.setRowCount(0); // Limpiar tabla
-        for (persona p : contactos) {
-            Object[] fila = {
-                p.getNombre(),
-                p.getTelefono(),
-                p.getEmail(),
-                p.getCategoria(),
-                p.isFavorito()
-            };
-            model.addRow(fila);
+    
+    private void llenarTabla(List<persona> personas) {
+        view.tableModel.setRowCount(0); 
+        String literalSi = bundle.getString("literal.si");
+        
+        for (persona p : personas) {
+            String esFavorito = p.isFavorito() ? literalSi : bundle.getString("literal.no"); 
+            
+            view.tableModel.addRow(new Object[] {
+                p.getNombre(), p.getTelefono(), p.getEmail(), p.getCategoria(), esFavorito 
+            });
         }
     }
-
-    private void configurarEventos() {
-        // Botón agregar
-        view.btn_add.addActionListener(e -> agregarContacto());
-
-        // Botón modificar
-        view.btn_modificar.addActionListener(e -> modificarContacto());
-
-        // Botón eliminar
-        view.btn_eliminar.addActionListener(e -> eliminarContacto());
-
-        // Filtro búsqueda en tiempo real
-        view.txt_buscar.getDocument().addDocumentListener(new DocumentListener() {
-            public void insertUpdate(DocumentEvent e) { filtrarContactos(); }
-            public void removeUpdate(DocumentEvent e) { filtrarContactos(); }
-            public void changedUpdate(DocumentEvent e) { filtrarContactos(); }
-        });
-
-        // Atajos teclado: CTRL+E exportar CSV
-        view.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-            .put(KeyStroke.getKeyStroke(KeyEvent.VK_E, KeyEvent.CTRL_DOWN_MASK), "exportCSV");
-        view.getRootPane().getActionMap().put("exportCSV", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                exportarCSV();
-            }
-        });
-
-        // Clic derecho para menú contextual sobre tabla
-        JPopupMenu popupMenu = new JPopupMenu();
-        JMenuItem exportItem = new JMenuItem("Exportar a CSV");
-        exportItem.addActionListener(e -> exportarCSV());
-        popupMenu.add(exportItem);
-
-        view.tableContactos.setComponentPopupMenu(popupMenu);
-        view.tableContactos.addMouseListener(new MouseAdapter() {
-            public void mousePressed(MouseEvent e) {
-                if (e.isPopupTrigger()) {
-                    showMenu(e);
-                }
-            }
-            public void mouseReleased(MouseEvent e) {
-                if (e.isPopupTrigger()) {
-                    showMenu(e);
-                }
-            }
-            private void showMenu(MouseEvent e) {
-                popupMenu.show(e.getComponent(), e.getX(), e.getY());
-            }
-        });
-    }
-
-    private void agregarContacto() {
-        // Validar campos mínimos
-        String nombre = view.txt_nombres.getText().trim();
-        String telefono = view.txt_telefono.getText().trim();
-        String email = view.txt_email.getText().trim();
-        String categoria = (String) view.cmb_categoria.getSelectedItem();
-        boolean favorito = view.chb_favorito.isSelected();
-
-        if (nombre.isEmpty() || telefono.isEmpty() || categoria.equals("Elija una Categoria")) {
-            JOptionPane.showMessageDialog(view, "Complete todos los campos obligatorios (Nombre, Teléfono, Categoría).", "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        persona nuevo = new persona(nombre, telefono, email, categoria, favorito);
-
-        // Agregar al archivo y lista
-        personaDao = new personaDAO(nuevo); // actualizar persona en DAO
-        if (personaDao.escribirArchivo()) {
-            listaContactos.add(nuevo);
-            llenarTabla(listaContactos);
-            limpiarCampos();
-            JOptionPane.showMessageDialog(view, "Contacto agregado exitosamente.");
-        } else {
-            JOptionPane.showMessageDialog(view, "Error al agregar contacto.", "Error", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    private void modificarContacto() {
-        int filaSeleccionada = view.tableContactos.getSelectedRow();
-        if (filaSeleccionada == -1) {
-            JOptionPane.showMessageDialog(view, "Seleccione un contacto para modificar.", "Advertencia", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        // Obtener índice real si tabla está ordenada
-        filaSeleccionada = view.tableContactos.convertRowIndexToModel(filaSeleccionada);
-
-        persona seleccionado = listaContactos.get(filaSeleccionada);
-
-        // Actualizar con valores del formulario
-        String nombre = view.txt_nombres.getText().trim();
-        String telefono = view.txt_telefono.getText().trim();
-        String email = view.txt_email.getText().trim();
-        String categoria = (String) view.cmb_categoria.getSelectedItem();
-        boolean favorito = view.chb_favorito.isSelected();
-
-        if (nombre.isEmpty() || telefono.isEmpty() || categoria.equals("Elija una Categoria")) {
-            JOptionPane.showMessageDialog(view, "Complete todos los campos obligatorios.", "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        seleccionado.setNombre(nombre);
-        seleccionado.setTelefono(telefono);
-        seleccionado.setEmail(email);
-        seleccionado.setCategoria(categoria);
-        seleccionado.setFavorito(favorito);
-
-        try {
-            personaDao.actualizarContactos(listaContactos);
-            llenarTabla(listaContactos);
-            JOptionPane.showMessageDialog(view, "Contacto modificado correctamente.");
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(view, "Error al actualizar archivo.", "Error", JOptionPane.ERROR_MESSAGE);
-            ex.printStackTrace();
-        }
-    }
-
-    private void eliminarContacto() {
-        int filaSeleccionada = view.tableContactos.getSelectedRow();
-        if (filaSeleccionada == -1) {
-            JOptionPane.showMessageDialog(view, "Seleccione un contacto para eliminar.", "Advertencia", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        // Confirmar eliminación
-        int confirmar = JOptionPane.showConfirmDialog(view, "¿Está seguro que desea eliminar el contacto?", "Confirmar eliminación", JOptionPane.YES_NO_OPTION);
-        if (confirmar != JOptionPane.YES_OPTION) return;
-
-        filaSeleccionada = view.tableContactos.convertRowIndexToModel(filaSeleccionada);
-
-        listaContactos.remove(filaSeleccionada);
-
-        try {
-            personaDao.actualizarContactos(listaContactos);
-            llenarTabla(listaContactos);
-            limpiarCampos();
-            JOptionPane.showMessageDialog(view, "Contacto eliminado.");
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(view, "Error al eliminar contacto.", "Error", JOptionPane.ERROR_MESSAGE);
-            ex.printStackTrace();
-        }
-    }
-
+    
     private void limpiarCampos() {
         view.txt_nombres.setText("");
         view.txt_telefono.setText("");
         view.txt_email.setText("");
-        view.chb_favorito.setSelected(false);
         view.cmb_categoria.setSelectedIndex(0);
+        view.chb_favorito.setSelected(false);
+        view.tableContactos.clearSelection();
     }
-
-    private void filtrarContactos() {
-        String filtro = view.txt_buscar.getText().toLowerCase();
-
-        List<persona> filtrados = listaContactos.stream()
-            .filter(p -> p.getNombre().toLowerCase().contains(filtro))
-            .collect(Collectors.toList());
-
-        llenarTabla(filtrados);
+    
+    private void agregarContacto() {
+        if (view.txt_nombres.getText().isEmpty() || view.txt_telefono.getText().isEmpty() || view.cmb_categoria.getSelectedIndex() == 0) {
+            JOptionPane.showMessageDialog(view, bundle.getString("msg.error.campos_obligatorios"), bundle.getString("msg.advertencia.titulo"), JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        
+        persona nuevaPersona = new persona(
+            view.txt_nombres.getText(), 
+            view.txt_telefono.getText(), 
+            view.txt_email.getText(), 
+            (String) view.cmb_categoria.getSelectedItem(), 
+            view.chb_favorito.isSelected()
+        );
+        
+        personaDAO escritorDao = new personaDAO(nuevaPersona);
+        if (escritorDao.escribirArchivo()) {
+            JOptionPane.showMessageDialog(view, bundle.getString("msg.exito.agregado"), bundle.getString("msg.exito.titulo"), JOptionPane.INFORMATION_MESSAGE);
+            limpiarCampos(); 
+            cargarContactos(); 
+        } else {
+            // CORRECCIÓN CLAVE FALTANTE: Se usa la clave existente 'msg.error.actualizar_archivo'
+            JOptionPane.showMessageDialog(view, bundle.getString("msg.error.actualizar_archivo"), bundle.getString("msg.error.titulo"), JOptionPane.ERROR_MESSAGE);
+        }
     }
+    
+    private void modificarContacto() {
+        int fila = view.tableContactos.getSelectedRow();
+        if (fila < 0) {
+            JOptionPane.showMessageDialog(view, bundle.getString("msg.advertencia.seleccionar"), bundle.getString("msg.advertencia.titulo"), JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        
+        // Asumimos que la columna 0 es el nombre y es la clave para la búsqueda
+        String nombreOriginal = (String) view.tableContactos.getValueAt(fila, 0);
 
-    private void exportarCSV() {
-        JFileChooser fileChooser = new JFileChooser();
-        fileChooser.setDialogTitle("Guardar contactos como CSV");
-        int userSelection = fileChooser.showSaveDialog(view);
-        if (userSelection == JFileChooser.APPROVE_OPTION) {
-            String rutaArchivo = fileChooser.getSelectedFile().getAbsolutePath();
+        if (view.txt_nombres.getText().isEmpty() || view.txt_telefono.getText().isEmpty() || view.cmb_categoria.getSelectedIndex() == 0) {
+            JOptionPane.showMessageDialog(view, bundle.getString("msg.error.campos_obligatorios"), bundle.getString("msg.advertencia.titulo"), JOptionPane.WARNING_MESSAGE);
+            return;
+        }
 
-            // Añadir extensión .csv si no la tiene
-            if (!rutaArchivo.toLowerCase().endsWith(".csv")) {
-                rutaArchivo += ".csv";
-            }
-
-            try (FileWriter fw = new FileWriter(rutaArchivo)) {
-                // Escribir encabezado
-                fw.write("NOMBRE;TELEFONO;EMAIL;CATEGORIA;FAVORITO\n");
-
-                for (persona p : listaContactos) {
-                    fw.write(p.datosContacto() + "\n");
+        persona personaModificada = new persona(
+            view.txt_nombres.getText(), 
+            view.txt_telefono.getText(), 
+            view.txt_email.getText(), 
+            (String) view.cmb_categoria.getSelectedItem(), 
+            view.chb_favorito.isSelected()
+        );
+        
+        try {
+            boolean encontrado = false;
+            for (int i = 0; i < listaContactos.size(); i++) {
+                if (listaContactos.get(i).getNombre().equals(nombreOriginal)) {
+                    listaContactos.set(i, personaModificada); 
+                    encontrado = true;
+                    break;
                 }
+            }
+            
+            if (encontrado) {
+                personaDao.actualizarContactos(listaContactos); 
+                
+                JOptionPane.showMessageDialog(view, bundle.getString("msg.exito.modificado"), bundle.getString("msg.exito.titulo"), JOptionPane.INFORMATION_MESSAGE);
+                limpiarCampos();
+                cargarContactos(); 
+            } else {
+                 JOptionPane.showMessageDialog(view, "No se encontró el contacto original para modificar.", bundle.getString("msg.error.titulo"), JOptionPane.ERROR_MESSAGE);
+            }
+            
+        } catch (IOException e) {
+            JOptionPane.showMessageDialog(view, bundle.getString("msg.error.actualizar_archivo"), bundle.getString("msg.error.titulo"), JOptionPane.ERROR_MESSAGE);
+            e.printStackTrace();
+        }
+    }
+    
+    private void eliminarContacto() {
+        int fila = view.tableContactos.getSelectedRow();
+        if (fila < 0) {
+            JOptionPane.showMessageDialog(view, bundle.getString("msg.advertencia.seleccionar"), bundle.getString("msg.advertencia.titulo"), JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        
+        String nombreAEliminar = (String) view.tableContactos.getValueAt(fila, 0);
 
-                JOptionPane.showMessageDialog(view, "Exportación completada con éxito.");
+        int opcion = JOptionPane.showConfirmDialog(view, 
+            bundle.getString("msg.confirmar.eliminar"), 
+            bundle.getString("msg.confirmar.titulo"), 
+            JOptionPane.YES_NO_OPTION, 
+            JOptionPane.QUESTION_MESSAGE);
+            
+        if (opcion == JOptionPane.YES_OPTION) {
+            try {
+                listaContactos.removeIf(p -> p.getNombre().equals(nombreAEliminar));
+                
+                personaDao.actualizarContactos(listaContactos);
+                
+                JOptionPane.showMessageDialog(view, bundle.getString("msg.exito.eliminado"), bundle.getString("msg.exito.titulo"), JOptionPane.INFORMATION_MESSAGE);
+                limpiarCampos();
+                cargarContactos(); 
+                
             } catch (IOException e) {
-                JOptionPane.showMessageDialog(view, "Error al exportar el archivo.", "Error", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(view, bundle.getString("msg.error.actualizar_archivo"), bundle.getString("msg.error.titulo"), JOptionPane.ERROR_MESSAGE);
                 e.printStackTrace();
             }
         }
+    }
+
+    private void mostrarDetallesContacto() {
+        int fila = view.tableContactos.getSelectedRow();
+        if (fila >= 0) {
+            view.txt_nombres.setText((String) view.tableContactos.getValueAt(fila, 0));
+            view.txt_telefono.setText((String) view.tableContactos.getValueAt(fila, 1));
+            view.txt_email.setText((String) view.tableContactos.getValueAt(fila, 2));
+            view.cmb_categoria.setSelectedItem((String) view.tableContactos.getValueAt(fila, 3));
+            
+            String literalSi = bundle.getString("literal.si");
+            String valorFavorito = (String) view.tableContactos.getValueAt(fila, 4);
+            view.chb_favorito.setSelected(valorFavorito.equals(literalSi));
+        }
+    }
+    
+    @Override
+    public void insertUpdate(DocumentEvent e) { filtrarContactos(); }
+
+    @Override
+    public void removeUpdate(DocumentEvent e) { filtrarContactos(); }
+
+    @Override
+    public void changedUpdate(DocumentEvent e) { /* No usado */ }
+
+    private void filtrarContactos() {
+        String filtro = view.txt_buscar.getText().toLowerCase();
+        List<persona> filtrados = listaContactos.stream()
+            .filter(p -> p.getNombre().toLowerCase().contains(filtro) || 
+                         p.getTelefono().contains(filtro)) 
+            .collect(Collectors.toList());
+        llenarTabla(filtrados);
     }
 }

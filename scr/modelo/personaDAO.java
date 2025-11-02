@@ -6,18 +6,23 @@ import java.util.List;
 
 public class personaDAO {
 
-    private File archivo;
-    private persona persona;
+    private static final String RUTA_ARCHIVO = "c:/gestionContactos/datosContactos.csv";
+    private final File archivo; // Corregido: añadido final
+    private final persona persona; // Corregido: añadido final
 
     public personaDAO(persona persona) {
         this.persona = persona;
-        archivo = new File("c:/gestionContactos/datosContactos.csv");
+        archivo = new File(RUTA_ARCHIVO);
         prepararArchivo();
+    }
+    
+    public personaDAO() {
+        this(null);
     }
 
     private void prepararArchivo() {
         try {
-            File directorio = new File("c:/gestionContactos");
+            File directorio = new File(archivo.getParent());
             if (!directorio.exists()) {
                 directorio.mkdir();
             }
@@ -39,8 +44,9 @@ public class personaDAO {
             e.printStackTrace();
         }
     }
-
+    
     public boolean escribirArchivo() {
+        if (persona == null) return false;
         try (BufferedWriter bw = new BufferedWriter(new FileWriter(archivo, true))) {
             bw.write(persona.datosContacto());
             bw.newLine();
@@ -54,8 +60,6 @@ public class personaDAO {
     public List<persona> leerArchivo() throws IOException {
         List<persona> personas = new ArrayList<>();
         if (!archivo.exists()) {
-            archivo.createNewFile();
-            escribirEncabezado();
             return personas;
         }
 
@@ -65,27 +69,30 @@ public class personaDAO {
 
             while ((linea = br.readLine()) != null) {
                 if (primeraLinea) {
-                    primeraLinea = false; // Saltar encabezado
+                    primeraLinea = false; 
                     continue;
                 }
+                if (linea.trim().isEmpty()) continue; 
+                
                 String[] datos = linea.split(";");
                 if (datos.length == 5) {
-                    String nombre = datos[0];
-                    String telefono = datos[1];
-                    String email = datos[2];
-                    String categoria = datos[3];
-                    boolean favorito = Boolean.parseBoolean(datos[4]);
+                    String nombre = datos[0].trim();
+                    String telefono = datos[1].trim();
+                    String email = datos[2].trim();
+                    String categoria = datos[3].trim();
+                    boolean favorito = datos[4].trim().equalsIgnoreCase("true"); 
 
-                    persona p = new persona(nombre, telefono, email, categoria, favorito);
-                    personas.add(p);
+                    personas.add(new persona(nombre, telefono, email, categoria, favorito));
                 }
             }
         }
         return personas;
     }
 
+    // Método crucial para MODIFICAR/ELIMINAR
     public void actualizarContactos(List<persona> personas) throws IOException {
-        try (BufferedWriter bw = new BufferedWriter(new FileWriter(archivo))) {
+        // Usa 'false' en FileWriter para sobreescribir todo el archivo
+        try (BufferedWriter bw = new BufferedWriter(new FileWriter(archivo, false))) { 
             bw.write("NOMBRE;TELEFONO;EMAIL;CATEGORIA;FAVORITO");
             bw.newLine();
             for (persona p : personas) {

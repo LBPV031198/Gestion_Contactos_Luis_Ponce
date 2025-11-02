@@ -15,24 +15,22 @@ public class persona {
         this.favorito = favorito;
     }
 
-    // Getters y setters
+    // Getters
     public String getNombre() { return nombre; }
-    public void setNombre(String nombre) { this.nombre = nombre; }
-
     public String getTelefono() { return telefono; }
-    public void setTelefono(String telefono) { this.telefono = telefono; }
-
     public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
-
     public String getCategoria() { return categoria; }
-    public void setCategoria(String categoria) { this.categoria = categoria; }
-
     public boolean isFavorito() { return favorito; }
+
+    // Setters
+    public void setNombre(String nombre) { this.nombre = nombre; }
+    public void setTelefono(String telefono) { this.telefono = telefono; }
+    public void setEmail(String email) { this.email = email; }
+    public void setCategoria(String categoria) { this.categoria = categoria; }
     public void setFavorito(boolean favorito) { this.favorito = favorito; }
 
-    // Convierte los datos a formato CSV separado por ;
+    // Devuelve los datos en formato CSV (separador ;)
     public String datosContacto() {
-        return nombre + ";" + telefono + ";" + email + ";" + categoria + ";" + favorito;
+        return nombre + ";" + telefono + ";" + email + ";" + categoria + ";" + String.valueOf(favorito);
     }
 }
